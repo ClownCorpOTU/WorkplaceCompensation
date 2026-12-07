@@ -14,6 +14,11 @@ public class RoomDisplayManager : MonoBehaviour
     [SerializeField] TMP_Text roomNameTMPText;
     [SerializeField] TMP_Text playerCountTMPText;
     [SerializeField] TMP_Text mapNameTMPText;
+    [SerializeField] Image bgImage;
+
+    [Header("Background Colors")]
+    [SerializeField] Color defaultBGColor;
+    [SerializeField] Color selectedBGColor;
 
     private SessionInfo _roomInfo;
     private RoomListManager _roomListManager;
@@ -33,6 +38,11 @@ public class RoomDisplayManager : MonoBehaviour
         if (mapNameTMPText == null)
         {
             mapNameTMPText = GameObject.Find("LevelNameText").GetComponent<TMP_Text>();
+        }
+
+        if (bgImage == null)
+        {
+            bgImage = GameObject.Find("RoomListingBackground").GetComponent<Image>();
         }
     }
     
@@ -60,6 +70,11 @@ public class RoomDisplayManager : MonoBehaviour
         {
             mapNameTMPText.text = "No Named Map";
         }
+
+        if (bgImage.color != defaultBGColor)
+        {
+            bgImage.color = defaultBGColor;
+        }
         
     }
 
@@ -67,6 +82,7 @@ public class RoomDisplayManager : MonoBehaviour
     {
         if (_roomListManager != null && _roomInfo != null)
         {
+            bgImage.color = selectedBGColor;
             _roomListManager.SetSelectedRoom(_roomInfo);
         }
     }

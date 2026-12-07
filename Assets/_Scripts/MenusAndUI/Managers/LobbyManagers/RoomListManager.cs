@@ -141,13 +141,13 @@ public class RoomListManager : MonoBehaviour, INetworkRunnerCallbacks
     {
         Debug.Log("Refreshing List...");
 
-        _selectedRoomInfo = null;
-        //joinButton.interactable = false;
-
         foreach (Transform roomListing in roomListingContainer)
         {
             Destroy(roomListing.gameObject);
         }
+
+        _selectedRoomInfo = null;
+        //joinButton.interactable = false;
 
         foreach (var roomInfo in _listOfRoomInfo)
         {
@@ -167,14 +167,17 @@ public class RoomListManager : MonoBehaviour, INetworkRunnerCallbacks
     public void SetSelectedRoom(SessionInfo roomInfo)
     {
         _selectedRoomInfo = roomInfo;
+        Debug.Log($"Selected Room: {_selectedRoomInfo.Name}");
         //joinButton.interactable = true;
     }
 
     private void JoinSelectedRoom()
     {
-        // Does nothing if there is no selected room and the input text is empty or if the NetworkRunnerHandler is missing
-        if (_selectedRoomInfo == null && joinCodeInput.text.IsNullOrEmpty() || _networkRunnerHandler != null)
+        //Debug.Log($"Selected Room: {_selectedRoomInfo.Name}. Join Code: {joinCodeInput.text}. Network Runner Handler: {_networkRunnerHandler}");
+        // Does nothing if there is no selected room and the input text is empty and if the NetworkRunnerHandler is missing
+        if ((_selectedRoomInfo == null && joinCodeInput.text.IsNullOrEmpty()) || _networkRunnerHandler == null)
         {
+            Debug.Log($"Failed to Join. No Lobby selected and Lobby code inputted, or NetworkRunnerHandler is null.");
             return;
         }
 
