@@ -49,25 +49,25 @@ public class NetworkRunnerHandler : MonoBehaviour
 
     private void Start()
     {
-        if (!doStartSessionOnScenePlay)
+        if (doStartSessionOnScenePlay)
         {
             OnJoinLobbyList(MainLobbyListName);
-            return;
         }
 
-        if (networkRunner != null && networkRunner.IsRunning || networkRunner.IsCloudReady)
+        if (networkRunner == null && (!networkRunner.IsRunning || !networkRunner.IsCloudReady))
         {
             return;
         }
 
         string sessionName = $"DirectLoad{SceneManager.GetActiveScene().name}";
+        Scene currentScene = SceneManager.GetActiveScene();
 
-        if (SceneManager.GetActiveScene().name != "MainMenu")
+        if (!currentScene.name.Contains("MainMenu") && !currentScene.name.Contains("Test"))
         {
             GameMode mode = shouldStartInSinglePlayer ? GameMode.Single : GameMode.AutoHostOrClient;
 
             var clientTask = InitializeNetworkRunner(mode, sessionName, defaultSessionPlayerCap, 
-                NetAddress.Any(), SceneRef.FromIndex(SceneManager.GetActiveScene().buildIndex), null);
+                NetAddress.Any(), SceneRef.FromIndex(currentScene.buildIndex), null, currentScene.name);
         }
     }
 
@@ -81,8 +81,8 @@ public class NetworkRunnerHandler : MonoBehaviour
         return sceneManager ?? runner.gameObject.AddComponent<NetworkSceneManagerDefault>();
     }
 
-    protected virtual async Task InitializeNetworkRunner(GameMode gameMode, string sessionName, int lobbyCap,
-        NetAddress address, SceneRef scene, Action<NetworkRunner> initialized, int codeLen = 6)
+    protected virtual async Task<SessionInfo> InitializeNetworkRunner(GameMode gameMode, string sessionName, int lobbyCap,
+        NetAddress address, SceneRef scene, Action<NetworkRunner> initialized, string mapName, string customLobbyName = "", bool isTutorial = false, int codeLen = 6)
     {
         NetworkManager networkManager = FindFirstObjectByType<NetworkManager>();
 
@@ -123,13 +123,15 @@ public class NetworkRunnerHandler : MonoBehaviour
             uniqueName = sessionName;
         }
 
+        string lobbyToJoin = string.IsNullOrEmpty(customLobbyName) ? MainLobbyListName : customLobbyName;
+
         var result = await networkRunner.StartGame(new StartGameArgs()
         {
             GameMode = gameMode,
             Address = address,
             Scene = scene,
             SessionName = uniqueName,
-            CustomLobbyName = MainLobbyListName,
+            CustomLobbyName = lobbyToJoin,
             SceneManager = sceneManager,
             PlayerCount = lobbyCap,
             IsOpen = true,
@@ -137,9 +139,19 @@ public class NetworkRunnerHandler : MonoBehaviour
             SessionProperties = new Dictionary<string, SessionProperty>()
             {
                 {"DisplayName", sessionName},
-                {"JoinCode", joinCode}
+                {"MapName", mapName},
+                {"JoinCode", joinCode},
+                //{"Owner", ownerName},
+                {"IsTutorial", isTutorial}
             }
         });
+
+        if (result.Ok && gameMode == GameMode.Host)
+        {
+            return networkRunner.SessionInfo;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -166,7 +178,7 @@ public class NetworkRunnerHandler : MonoBehaviour
             else if (networkRunner.IsRunning || networkRunner.IsCloudReady)
             {
                 UnityEngine.Debug.LogWarning("Runner is already busy. Ignoring JoinLobby request.");
-            return;
+                return;
             }
         }
         else
@@ -181,7 +193,7 @@ public class NetworkRunnerHandler : MonoBehaviour
     /// <summary>
     /// Task to create the lobby list and/or join it.
     /// </summary>
-    /// <param name="lobbyListID">TThe name of the lobby list you want to join (EU, NA, SEA, etc.)</param>
+    /// <param name="lobbyListID">The name of the lobby list you want to join (EU, NA, SEA, etc.)</param>
     /// <returns></returns>
     private async Task JoinLobby(string lobbyListID)
     {
@@ -209,7 +221,7 @@ public class NetworkRunnerHandler : MonoBehaviour
     public async void JoinGame (SessionInfo sessionInfo)
     {
         await InitializeNetworkRunner(GameMode.Client, sessionInfo.Name, sessionInfo.MaxPlayers,
-            NetAddress.Any(), SceneRef.FromIndex(SceneManager.GetActiveScene().buildIndex), null);
+            NetAddress.Any(), SceneRef.FromIndex(SceneManager.GetActiveScene().buildIndex), null, SceneManager.GetActiveScene().name);
     }
 
     /// <summary>
@@ -220,16 +232,19 @@ public class NetworkRunnerHandler : MonoBehaviour
     {
         foreach(SessionInfo session in sessionList)
         {
-            session.Properties.TryGetValue("JoinCode", out var code);
-            if (joinCode == code)
+            if (session.Properties.TryGetValue("JoinCode", out var JoinCode))
             {
-                JoinGame(session);
+                string code = JoinCode.PropertyValue.ToString();
+                if (joinCode == code)
+                {
+                    JoinGame(session);
 
-                return;
+                    return;
+                }
             }
         }
 
-        UnityEngine.Debug.LogError($"No such lobby with join code [{joinCode}] exists.");
+        UnityEngine.Debug.LogError($"No such lobby with join code [ {joinCode} ] exists.");
     }
 
     /// <summary>
@@ -238,9 +253,9 @@ public class NetworkRunnerHandler : MonoBehaviour
     /// <param name="sessionName">Name of the lobby.</param>
     /// <param name="lobbyCap">Max number of players allowed in.</param>
     /// <param name="scenePath">Path to the map scene.</param>
-    public async void CreateGame(string sessionName, int lobbyCap, string scenePath)
+    public async void CreateGame(string sessionName, int lobbyCap, int levelIndex, string mapName, string customLobbyName = "")
     {
-        int buildIndex = SceneUtility.GetBuildIndexByScenePath(scenePath);
+        int buildIndex = levelIndex;//SceneUtility.GetBuildIndexByScenePath(SceneManager.GetSceneByName(levelName).path);
 
         if (buildIndex == -1) 
         {
@@ -248,21 +263,30 @@ public class NetworkRunnerHandler : MonoBehaviour
             return;
         }
 
-        await InitializeNetworkRunner(GameMode.Host, sessionName, lobbyCap,
-            NetAddress.Any(), SceneRef.FromIndex(buildIndex), null);
-    }
-
-    public async void RefreshLobbyList()
-    {
-        if (networkRunner != null && networkRunner.LobbyInfo.IsValid)
+        var newLobby = await InitializeNetworkRunner(GameMode.Host, sessionName, lobbyCap,
+            NetAddress.Any(), SceneRef.FromIndex(buildIndex), null, mapName, customLobbyName);
+        
+        if (newLobby.IsOpen)
         {
-            string currentLobby = networkRunner.LobbyInfo.Name;
-            await networkRunner.Shutdown(false);
-
-            OnJoinLobbyList(currentLobby);
-            UnityEngine.Debug.Log($"Refreshing lobby list [{currentLobby}] by rejoining lobby list.");
+            if (newLobby.Properties.TryGetValue("JoinCode", out var joinCode))
+            {
+                string code = joinCode.PropertyValue.ToString();
+                UnityEngine.Debug.Log($"<color=green>NetworkRunnerHandler:</color> Join Code for this room is [{code}]");
+            }
         }
     }
+
+    // public async void RefreshLobbyList()
+    // {
+    //     if (networkRunner != null && networkRunner.LobbyInfo.IsValid)
+    //     {
+    //         string currentLobby = networkRunner.LobbyInfo.Name;
+    //         await networkRunner.Shutdown(false);
+
+    //         OnJoinLobbyList(currentLobby);
+    //         UnityEngine.Debug.Log($"Refreshing lobby list [{currentLobby}] by rejoining lobby list.");
+    //     }
+    // }
 
     /// <summary>
     /// Create a lobby join code.
