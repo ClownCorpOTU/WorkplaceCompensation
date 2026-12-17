@@ -115,4 +115,8 @@ public class LobbyRoomManager : MonoBehaviour
         return buildIndex;
     }
 
+    public void BackToMainMenu()
+    {
+        SceneManager.LoadScene(0);
+    }
 }
